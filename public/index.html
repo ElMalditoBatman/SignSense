@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignSense • Real-Time ASL & Landmark Coach</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111a2e;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.9);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { font-size: 0.8rem; color: var(--muted); }
+
+    .stats-bar { display: flex; align-items: center; gap: 12px; }
+    .stat-pill {
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stat-pill b { color: var(--cyan); font-size: 1rem; }
+    .stat-pill.streak b { color: var(--amber); }
+
+    .btn {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn:hover { background: #334155; }
+    .btn.primary { background: #2563eb; border-color: #3b82f6; }
+    .btn.primary:hover { background: #1d4ed8; }
+    .btn.active { background: #0f766e; border-color: #14b8a6; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 390px;
+      gap: 18px;
+      padding: 18px 22px;
+      max-width: 1480px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 960px) {
+      header { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
+      .brand span { display: none; }
+      main { grid-template-columns: 1fr; padding: 10px 12px; gap: 12px; }
+      .stage-wrap { min-height: 280px; max-height: 42vh; }
+      .target-card { grid-template-columns: 96px 1fr; padding: 10px; gap: 10px; }
+      .svg-box { width: 96px; height: 100px; }
+      .target-meta h2 { font-size: 1.6rem; }
+      .deck-grid { max-height: 100px; }
+    }
+
+    /* Webcam + Skeleton Stage */
+    .stage-wrap {
+      position: relative;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      min-height: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: block;
+    }
+    canvas#overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+
+    .cam-hud-top {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .detect-badge {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .detect-badge strong { color: var(--text); }
+
+    .hold-ring-wrap {
+      position: absolute;
+      bottom: 18px;
+      right: 18px;
+      width: 78px;
+      height: 78px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.85);
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      z-index: 5;
+    }
+    .hold-ring-wrap svg { transform: rotate(-90deg); }
+    .hold-pct {
+      position: absolute;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--green);
+    }
+
+    .cam-overlay-msg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(2, 6, 23, 0.86);
+      z-index: 10;
+      text-align: center;
+      padding: 24px;
+    }
+    .cam-overlay-msg.hidden { display: none; }
+
+    /* Success flash */
+    .stage-wrap.matched {
+      box-shadow: 0 0 0 3px var(--green), 0 18px 45px rgba(34, 197, 94, 0.35);
+    }
+
+    /* Right Lesson & Coach Panel */
+    .sidebar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.7);
+      padding: 4px;
+      border-radius: 12px;
+    }
+    .tab {
+      flex: 1;
+      text-align: center;
+      padding: 7px;
+      border-radius: 9px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+    }
+    .tab.active { background: #2563eb; color: #fff; }
+
+    .target-card {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 128px 1fr;
+      gap: 14px;
+      align-items: center;
+    }
+    .svg-box {
+      width: 128px;
+      height: 134px;
+      background: #071120;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 12px;
+      padding: 6px;
+    }
+    .target-meta small {
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+    .target-meta h2 {
+      font-size: 2.1rem;
+      line-height: 1.05;
+      margin: 4px 0 8px;
+    }
+    .cues {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      line-height: 1.35;
+    }
+    .cues li::before { content: "• "; color: var(--cyan); font-weight: 700; }
+
+    .coach-box {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .coach-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .conf-track {
+      height: 7px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--amber), var(--green));
+      transition: width 0.1s;
+    }
+    #coach-text {
+      font-size: 0.92rem;
+      font-weight: 600;
+      min-height: 40px;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+    }
+    #coach-text.ok { color: #4ade80; }
+    #coach-text.warn { color: #fbbf24; }
+
+    .nav-row {
+      display: flex;
+      gap: 8px;
+    }
+    .nav-row .btn { flex: 1; text-align: center; }
+
+    .deck-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 140px;
+      overflow-y: auto;
+      padding-top: 4px;
+    }
+    .chip {
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active { background: #2563eb; color: #fff; border-color: #60a5fa; }
+    .chip.done { border-color: #22c55e; color: #86efac; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span style="font-size:1.4rem;">🤟</span>
+      <div>
+        <h1>SignSense</h1>
+        <span>Real-Time Face & Hand Skeleton ASL Coach</span>
+      </div>
+    </div>
+    <div class="stats-bar">
+      <div class="stat-pill">Score: <b id="score-val">0</b></div>
+      <div class="stat-pill streak">Streak: <b id="streak-val">0</b></div>
+      <button id="btn-voice" class="btn">🔇 Voice Coach</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage-wrap" id="stage-wrap">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+
+      <div class="cam-hud-top">
+        <div class="detect-badge" id="detect-status">Loading AI models…</div>
+        <div class="detect-badge" id="fps-badge">0 FPS</div>
+      </div>
+
+      <div class="hold-ring-wrap" title="Hold pose steady to score +1">
+        <svg width="68" height="68">
+          <circle cx="34" cy="34" r="28" stroke="#1e293b" stroke-width="6" fill="none" />
+          <circle id="hold-circle" cx="34" cy="34" r="28" stroke="#22c55e" stroke-width="6"
+            stroke-linecap="round" fill="none" stroke-dasharray="175.9" stroke-dashoffset="175.9" />
+        </svg>
+        <div class="hold-pct" id="hold-pct">0%</div>
+      </div>
+
+      <div class="cam-overlay-msg" id="cam-overlay">
+        <div style="font-size:2.2rem;">📷</div>
+        <h2 id="cam-title">Enable Your Webcam</h2>
+        <p id="cam-desc" style="color:#94a3b8; max-width:380px; font-size:0.9rem;">
+          SignSense runs 100% locally in your browser using MediaPipe Face & Hand tracking. Nothing is recorded or uploaded.
+        </p>
+        <button id="btn-start-cam" class="btn primary" style="padding:10px 22px; font-size:0.95rem;">
+          Start Camera & AI Tracker
+        </button>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="tabs">
+        <button class="tab active" data-filter="all">All</button>
+        <button class="tab" data-filter="letter">Letters (A–Z)</button>
+        <button class="tab" data-filter="word">Words</button>
+      </div>
+
+      <div class="target-card">
+        <div class="svg-box" id="sign-svg"></div>
+        <div class="target-meta">
+          <small id="target-cat">ASL LETTER</small>
+          <h2 id="target-label">A</h2>
+          <ul class="cues" id="target-cues"></ul>
+        </div>
+      </div>
+
+      <div class="coach-box">
+        <div class="coach-head">
+          <span>LIVE POSE COACH</span>
+          <span id="conf-pct">0% match</span>
+        </div>
+        <div class="conf-track"><div class="conf-fill" id="conf-fill"></div></div>
+        <div id="coach-text">Show your hand to the camera to begin</div>
+      </div>
+
+      <div class="nav-row">
+        <button id="btn-prev" class="btn">← Prev</button>
+        <button id="btn-shuffle" class="btn">🎲 Random</button>
+        <button id="btn-next" class="btn primary">Next →</button>
+      </div>
+
+      <div class="deck-grid" id="deck-grid"></div>
+    </aside>
+  </main>
+
+  <script type="module">
+    import {
+      FilesetResolver,
+      HandLandmarker,
+      FaceLandmarker
+    } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+    import { LESSONS, extractHandPose, renderSignSVG } from './signs.js';
+
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const stageWrap = document.getElementById('stage-wrap');
+    const camOverlay = document.getElementById('cam-overlay');
+    const camTitle = document.getElementById('cam-title');
+    const camDesc = document.getElementById('cam-desc');
+    const btnStartCam = document.getElementById('btn-start-cam');
+    const detectStatus = document.getElementById('detect-status');
+    const fpsBadge = document.getElementById('fps-badge');
+    const holdCircle = document.getElementById('hold-circle');
+    const holdPct = document.getElementById('hold-pct');
+    const scoreVal = document.getElementById('score-val');
+    const streakVal = document.getElementById('streak-val');
+    const btnVoice = document.getElementById('btn-voice');
+
+    const signSvgEl = document.getElementById('sign-svg');
+    const targetCatEl = document.getElementById('target-cat');
+    const targetLabelEl = document.getElementById('target-label');
+    const targetCuesEl = document.getElementById('target-cues');
+    const confPctEl = document.getElementById('conf-pct');
+    const confFillEl = document.getElementById('conf-fill');
+    const coachTextEl = document.getElementById('coach-text');
+    const deckGridEl = document.getElementById('deck-grid');
+
+    let handLandmarker = null;
+    let faceLandmarker = null;
+    let filter = 'all';
+    let filteredLessons = [...LESSONS];
+    let currentIndex = 0;
+    let completedIds = new Set();
+    let score = 0;
+    let streak = 0;
+    let voiceEnabled = false;
+    let holdProgress = 0; // 0..1
+    let lastTime = performance.now();
+    let scoredCooldown = 0;
+    let lastSpokenHint = '';
+    let lastSpeakAt = 0;
+
+    // WebAudio celebratory ding
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playChime() {
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+          gain.gain.setValueAtTime(0.12, now + idx * 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.28);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.06);
+          osc.stop(now + idx * 0.06 + 0.3);
+        });
+      } catch (e) {}
+    }
+
+    function speak(text, force = false) {
+      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      const now = performance.now();
+      if (!force && (text === lastSpokenHint || now - lastSpeakAt < 2800)) return;
+      lastSpokenHint = text;
+      lastSpeakAt = now;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    }
+
+    btnVoice.addEventListener('click', () => {
+      voiceEnabled = !voiceEnabled;
+      btnVoice.classList.toggle('active', voiceEnabled);
+      btnVoice.textContent = voiceEnabled ? '🔊 Voice Coach ON' : '🔇 Voice Coach';
+      if (voiceEnabled) speak(`Sign ${currentLesson().label}`, true);
+    });
+
+    function currentLesson() {
+      return filteredLessons[currentIndex] || LESSONS[0];
+    }
+
+    function renderLessonUI() {
+      const lesson = currentLesson();
+      targetCatEl.textContent = lesson.category === 'word' ? 'ASL WORD' : 'ASL LETTER';
+      targetLabelEl.textContent = lesson.label;
+      signSvgEl.innerHTML = renderSignSVG(lesson);
+      targetCuesEl.innerHTML = lesson.cues.map(c => `<li>${c}</li>`).join('');
+      holdProgress = 0;
+      updateHoldRing(0);
+
+      deckGridEl.innerHTML = '';
+      filteredLessons.forEach((l, i) => {
+        const chip = document.createElement('button');
+        chip.className = 'chip' + (i === currentIndex ? ' active' : '') + (completedIds.has(l.id) ? ' done' : '');
+        chip.textContent = l.label;
+        chip.onclick = () => {
+          currentIndex = i;
+          renderLessonUI();
+          speak(`Try ${l.label}`, true);
+        };
+        deckGridEl.appendChild(chip);
+      });
+    }
+
+    function updateHoldRing(pct) {
+      const circ = 175.9;
+      holdCircle.style.strokeDashoffset = circ * (1 - pct);
+      holdPct.textContent = `${Math.round(pct * 100)}%`;
+    }
+
+    // Filter tabs
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        filter = tab.dataset.filter;
+        filteredLessons = filter === 'all' ? [...LESSONS] : LESSONS.filter(l => l.category === filter);
+        currentIndex = 0;
+        renderLessonUI();
+      });
+    });
+
+    document.getElementById('btn-prev').onclick = () => {
+      currentIndex = (currentIndex - 1 + filteredLessons.length) % filteredLessons.length;
+      renderLessonUI();
+    };
+    document.getElementById('btn-next').onclick = () => {
+      currentIndex = (currentIndex + 1) % filteredLessons.length;
+      renderLessonUI();
+    };
+    document.getElementById('btn-shuffle').onclick = () => {
+      currentIndex = Math.floor(Math.random() * filteredLessons.length);
+      renderLessonUI();
+    };
+
+    renderLessonUI();
+
+    // Load MediaPipe HandLandmarker + FaceLandmarker
+    async function initModels() {
+      detectStatus.textContent = 'Downloading MediaPipe Face & Hand models…';
+      const vision = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+      [handLandmarker, faceLandmarker] = await Promise.all([
+        HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 2
+        }),
+        FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numFaces: 1
+        })
+      ]);
+      detectStatus.textContent = 'AI Models Ready • Click Start Camera';
+    }
+
+    async function startCamera() {
+      try {
+        btnStartCam.disabled = true;
+        btnStartCam.textContent = 'Starting…';
+        if (!handLandmarker || !faceLandmarker) await initModels();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        camOverlay.classList.add('hidden');
+        requestAnimationFrame(loop);
+      } catch (err) {
+        camTitle.textContent = 'Camera Access Needed';
+        camDesc.textContent = `Could not access webcam (${err.message}). Note: browsers require HTTPS or http://localhost for webcam permissions.`;
+        btnStartCam.disabled = false;
+        btnStartCam.textContent = 'Retry Camera';
+      }
+    }
+
+    btnStartCam.addEventListener('click', startCamera);
+    initModels().catch(e => {
+      detectStatus.textContent = 'Model load error: ' + e.message;
+    });
+
+    // Drawing helpers for crisp line skeletons
+    function drawConnections(landmarks, connections, color, lineWidth = 2.5) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const conn of connections) {
+        const a = landmarks[conn.start ?? conn[0]];
+        const b = landmarks[conn.end ?? conn[1]];
+        if (!a || !b) continue;
+        ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
+        ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
+      }
+      ctx.stroke();
+    }
+
+    let fpsFrames = 0;
+    let fpsTimer = performance.now();
+
+    function loop(now) {
+      requestAnimationFrame(loop);
+      if (video.readyState < 2) return;
+
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      if (scoredCooldown > 0) scoredCooldown -= dt;
+
+      fpsFrames++;
+      if (now - fpsTimer > 600) {
+        fpsBadge.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsTimer))} FPS`;
+        fpsFrames = 0;
+        fpsTimer = now;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const handRes = handLandmarker ? handLandmarker.detectForVideo(video, now) : null;
+      const faceRes = faceLandmarker ? faceLandmarker.detectForVideo(video, now) : null;
+
+      const faces = faceRes?.faceLandmarks || [];
+      const hands = handRes?.landmarks || [];
+
+      detectStatus.innerHTML = `Face: <strong>${faces.length ? '✓' : '—'}</strong> • Hands: <strong>${hands.length}</strong>`;
+
+      // 1. Draw Face Line Skeleton (contours: oval, eyes, brows, lips)
+      if (faces.length > 0) {
+        const f = faces[0];
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, 'rgba(56, 189, 248, 0.55)', 2.0);
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, 'rgba(125, 211, 252, 0.85)', 1.8);
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, 'rgba(125, 211, 252, 0.85)', 1.8);
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, 'rgba(56, 189, 248, 0.75)', 2.0);
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, 'rgba(56, 189, 248, 0.75)', 2.0);
+        drawConnections(f, FaceLandmarker.FACE_LANDMARKS_LIPS, 'rgba(244, 114, 182, 0.75)', 1.8);
+      }
+
+      // 2. Evaluate Hand(s) against current lesson & Draw Hand Line Skeleton
+      let bestEval = null;
+      const lesson = currentLesson();
+      const faceLm = faces[0] || null;
+
+      for (const hLm of hands) {
+        const pose = extractHandPose(hLm, faceLm);
+        const ev = lesson.evaluate(pose);
+        if (!bestEval || ev.confidence > bestEval.confidence) bestEval = ev;
+
+        const boneColor = ev.match ? '#22c55e' : '#f59e0b';
+        drawConnections(hLm, HandLandmarker.HAND_CONNECTIONS, boneColor, 3.5);
+
+        // Draw joints
+        ctx.fillStyle = ev.match ? '#bbf7d0' : '#fef3c7';
+        for (const pt of hLm) {
+          ctx.beginPath();
+          ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Update Live Coach UI & Hold-to-Score
+      if (!bestEval) {
+        confPctEl.textContent = '0% match';
+        confFillEl.style.width = '0%';
+        coachTextEl.className = '';
+        coachTextEl.textContent = 'Show your hand to the camera to begin';
+        holdProgress = Math.max(0, holdProgress - dt * 1.5);
+        updateHoldRing(holdProgress);
+        stageWrap.classList.remove('matched');
+      } else {
+        const pct = Math.round(bestEval.confidence * 100);
+        confPctEl.textContent = `${pct}% match`;
+        confFillEl.style.width = `${pct}%`;
+
+        if (bestEval.match && scoredCooldown <= 0) {
+          stageWrap.classList.add('matched');
+          coachTextEl.className = 'ok';
+          coachTextEl.textContent = `Great! Hold steady for "${lesson.label}"…`;
+          holdProgress = Math.min(1, holdProgress + dt / 0.65);
+          updateHoldRing(holdProgress);
+
+          if (holdProgress >= 1) {
+            score += 1;
+            streak += 1;
+            scoreVal.textContent = score;
+            streakVal.textContent = streak;
+            completedIds.add(lesson.id);
+            playChime();
+            speak(`Nice! You got ${lesson.label}!`, true);
+            scoredCooldown = 1.0;
+            holdProgress = 0;
+            setTimeout(() => {
+              currentIndex = (currentIndex + 1) % filteredLessons.length;
+              renderLessonUI();
+            }, 700);
+          }
+        } else {
+          stageWrap.classList.remove('matched');
+          holdProgress = Math.max(0, holdProgress - dt * 1.4);
+          updateHoldRing(holdProgress);
+          const hint = bestEval.feedback[0] || `Adjust your hand to match ${lesson.label}`;
+          coachTextEl.className = 'warn';
+          coachTextEl.textContent = hint;
+          if (bestEval.confidence > 0.35) speak(hint, false);
+        }
+      }
+    }
+  </script>
+</body>
+</html>
